@@ -613,7 +613,7 @@ bool PhotoLayerImage::MakeMappedImage(wxWindow *parent, bool paramsonly)
         return false;
     }
 
-    const int maxsize = 30;
+    const int maxsize = 100; // was 30
         /* bigger than 30 megabytes is pretty huge and possibly too slow */
     double maxscale = maxsize*1024*1024 / ((double)mw * mh);
     if(maxscale < 1) {
