@@ -10,7 +10,8 @@ debian-steps: &debian-steps
 
 flatpak-steps: &flatpak-steps
   steps:
-    - checkout
+    - checkout:
+        method: full
     - restore_cache:
         key: "<<parameters.cache-key>>
           -{{ checksum \"ci/circleci-build-flatpak.sh\" }}"
