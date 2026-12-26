@@ -23,6 +23,7 @@ modules:
             sha256: 76ed3d0c3a348a6693dfae535e5658bbfd47f71cb7ff7eb96d9f12f7e068b1cf
       config-opts:
           - --prefix=/app/extensions/photolayer
+          - --disable-static
     - name: libgeotiff
       sources:
           - type: archive
