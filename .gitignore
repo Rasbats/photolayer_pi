@@ -14,3 +14,4 @@ plugins
 *.bak
 buildwin/*.7z
 *.user
+!buildwin/win_deps_x64.bat
