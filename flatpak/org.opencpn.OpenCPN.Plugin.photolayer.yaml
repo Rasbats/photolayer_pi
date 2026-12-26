@@ -13,6 +13,9 @@ finish-args:
     - --device=all
 
 modules:
+    - name: photolayer
+      no-parallel-make: true
+    # ...keep the rest as it is
     - name: proj-8
       build-options:
         cxxflags: -include cstdint
