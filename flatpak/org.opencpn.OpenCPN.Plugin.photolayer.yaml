@@ -14,6 +14,9 @@ finish-args:
 
 modules:
     - name: proj-8
+      build-options:
+      cxxflags: -include cstdint
+    # ...keep the existing config-opts and sources as they are
       sources:
           - type: archive
             url: https://download.osgeo.org/proj/proj-8.2.1.tar.gz
