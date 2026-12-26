@@ -15,7 +15,7 @@ finish-args:
 modules:
     - name: proj-8
       build-options:
-      cxxflags: -include cstdint
+        cxxflags: -include cstdint
     # ...keep the existing config-opts and sources as they are
       sources:
           - type: archive
