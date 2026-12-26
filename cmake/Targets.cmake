@@ -198,7 +198,11 @@ function (flatpak_target manifest)
       COMMAND
         flatpak-builder --force-clean --keep-build-dirs
           ${CMAKE_BINARY_DIR}/app ${manifest}
+      RESULT_VARIABLE rc
     )
+    if (NOT rc STREQUAL \"0\")
+      message(FATAL_ERROR \"flatpak-builder failed: \${rc}\")
+    endif ()
     # Copy the data out of the sandbox to installation directory
     execute_process(
       WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
