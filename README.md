@@ -1,4 +1,5 @@
 # photolayer_pi
+
 Plugin for OpenCPN using GeoTiff satellite photo overlay files.
 
 The transparency can be adjusted, allowing easy comparison of features. OpenGL gives the best results.
