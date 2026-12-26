@@ -12,12 +12,13 @@ flatpak-steps: &flatpak-steps
   steps:
     - checkout:
         method: full
+    - run: cp flatpak/org.opencpn.OpenCPN.Plugin.photolayer.yaml /tmp/manifest.orig
     - restore_cache:
         keys:
-          - fpb-v1-{{ checksum "flatpak/org.opencpn.OpenCPN.Plugin.photolayer.yaml" }}
-      # existing build step
+          - fpb-v2-{{ .Environment.CIRCLE_JOB }}-{{ checksum "/tmp/manifest.orig" }}
+    - run: ci/circleci-build-flatpak.sh
     - save_cache:
-        key: fpb-v1-{{ checksum "flatpak/org.opencpn.OpenCPN.Plugin.photolayer.yaml" }}
+        key: fpb-v2-{{ .Environment.CIRCLE_JOB }}-{{ checksum "/tmp/manifest.orig" }}
         paths:
           - build-flatpak/.flatpak-builder
     - run: cd /build-flatpak; /bin/bash < upload.sh
