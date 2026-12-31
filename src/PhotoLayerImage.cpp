@@ -159,6 +159,10 @@ void PhotoLayerImage::MakePhasedImage()
         return;
     }
 
+    /* turn a colour mask, if any, into alpha so one path handles both */
+    if(m_origimg.HasMask() && !m_origimg.HasAlpha())
+        m_origimg.InitAlpha();
+
     /* subtract 1 to get rid of manged stuff from phasing or skew fix */
     int linelen = 3*m_origimg.GetWidth();
     unsigned char *d = m_origimg.GetData() + phasing*3;
@@ -167,6 +171,16 @@ void PhotoLayerImage::MakePhasedImage()
     m_phasedimg.Create(m_origimg.GetWidth(), m_origimg.GetHeight());
     unsigned char *dd = m_phasedimg.GetData();
     unsigned char *phasedimgend = dd + linelen*m_phasedimg.GetHeight();
+
+    /* alpha is a separate plane, one byte per pixel */
+    unsigned char *srcbase = m_origimg.GetData(), *dstbase = dd;
+    unsigned char *srcalpha = m_origimg.HasAlpha() ? m_origimg.GetAlpha() : NULL;
+    unsigned char *dstalpha = NULL;
+    if(srcalpha) {
+        m_phasedimg.SetAlpha();
+        dstalpha = m_phasedimg.GetAlpha();
+        memset(dstalpha, 0, m_phasedimg.GetWidth()*m_phasedimg.GetHeight());
+    }
 
     double skewpos = 0;
 
@@ -215,6 +229,15 @@ void PhotoLayerImage::MakePhasedImage()
             memcpy(dd, pcb, linelen);
         }
 
+        if(dstalpha) {
+            unsigned char *a = srcalpha + (d - srcbase)/3;
+            unsigned char *da = dstalpha + (dd - dstbase)/3;
+            int n = linelen/3;
+            int shift = phase_correct_line_by_line ? phase_pos : 0;
+            memcpy(da, a+shift, n-shift);
+            memcpy(da+n-shift, a, shift);
+        }
+
         d += linelen;
         dd += linelen;
         skewpos += skew / 1000.0;
@@ -226,6 +249,8 @@ void PhotoLayerImage::MakePhasedImage()
 
         while(skewpos > 1 && dd+3 < phasedimgend && linelen > 3) {
             memcpy(dd, dd-3, 3);
+            if(dstalpha)
+                dstalpha[(dd - dstbase)/3] = dstalpha[(dd - dstbase)/3 - 1];
             dd+=3;
             skewpos--;
         }
@@ -310,6 +335,30 @@ void ImageInterpolatedValue(unsigned char *data, int w, double x, double y, unsi
     InterpColor(nc[0], nc[1], d0, xc[0]);
     InterpColor(nc[2], nc[3], d0, xc[1]);
     InterpColor(xc[0], xc[1], d1, c);
+}
+
+/* Bilinear sample weighted by alpha, so the colour hidden under transparent
+   pixels (usually black) does not bleed into the visible edges. */
+static void ImageInterpolatedValueAlpha(unsigned char *data, unsigned char *alpha, int w,
+                                        double x, double y,
+                                        unsigned char c[3], unsigned char &a)
+{
+    int x0 = floor(x), x1 = ceil(x), y0 = floor(y), y1 = ceil(y);
+    double d0 = x - x0, d1 = y - y0;
+    int o[4] = { y0*w + x0, y0*w + x1, y1*w + x0, y1*w + x1 };
+    double k[4] = { (1-d0)*(1-d1), d0*(1-d1), (1-d0)*d1, d0*d1 };
+
+    double sum = 0, rgb[3] = { 0, 0, 0 };
+    for(int i=0; i<4; i++) {
+        double wa = k[i]*alpha[o[i]];
+        sum += wa;
+        for(int j=0; j<3; j++)
+            rgb[j] += wa*data[3*o[i]+j];
+    }
+
+    a = (unsigned char)(sum + .5);
+    for(int j=0; j<3; j++)
+        c[j] = sum > 0 ? (unsigned char)(rgb[j]/sum + .5) : 255;
 }
 
 /* Builds the UTM/Transverse Mercator warp from the coordinate entry and
@@ -634,6 +683,12 @@ Try changing size parameter to a smaller value. (less than %.2f)\naborting\n"),
         wxPD_SMOOTH | wxPD_ELAPSED_TIME | wxPD_REMAINING_TIME);
 
     unsigned char *d = m_phasedimg.GetData(), *md = m_mappedimg.GetData();
+    unsigned char *a = m_phasedimg.HasAlpha() ? m_phasedimg.GetAlpha() : NULL;
+    unsigned char *ma = NULL;
+    if(a) {
+        m_mappedimg.SetAlpha();
+        ma = m_mappedimg.GetAlpha();
+    }
     for(int x=0; x<mw; x++) {
         if(x%200 == 0 && !progressdialog.Update(x))
             return false;
@@ -644,10 +699,16 @@ Try changing size parameter to a smaller value. (less than %.2f)\naborting\n"),
 
             MercatorToInput(x, y, px, py);
 
-            if(px >= 0 && py >= 0 && px < w-1 && py < h-1)
-                ImageInterpolatedValue(d, w, px, py, cd);
-            else
+            if(px >= 0 && py >= 0 && px < w-1 && py < h-1) {
+                if(a)
+                    ImageInterpolatedValueAlpha(d, a, w, px, py, cd, ma[y*mw + x]);
+                else
+                    ImageInterpolatedValue(d, w, px, py, cd);
+            } else {
                 cd[0] = cd[1] = cd[2] = 255;
+                if(ma)
+                    ma[y*mw + x] = 0;
+            }
         }
     }
     return true;
@@ -714,6 +775,8 @@ void PhotoLayerImage::RenderImage(wxDC &dc, PlugIn_ViewPort *vp)
 #else
         unsigned char *subdata = img.GetData();
         unsigned char *stretcheddata = (unsigned char*)malloc(iw*ih*3); /* malloc needed for wximage */
+        unsigned char *subalpha = img.HasAlpha() ? img.GetAlpha() : NULL;
+        unsigned char *stretchedalpha = subalpha ? (unsigned char*)malloc(iw*ih) : NULL;
         for(int y=0; y<ih; y++) {
             int sy = y*h/ih;
             for(int x=0; x<iw; x++) {
@@ -728,14 +791,23 @@ void PhotoLayerImage::RenderImage(wxDC &dc, PlugIn_ViewPort *vp)
                         v = 255-v;
                     stretcheddata[3*(iw*y+x)+c] = v;
                 }
+                if(subalpha) {
+                    unsigned char *o = stretcheddata + 3*(iw*y+x);
+                    bool white = m_iWhiteTransparency &&
+                                 o[0] == 255 && o[1] == 255 && o[2] == 255;
+                    stretchedalpha[iw*y+x] = white ? 0 : subalpha[w*sy+sx];
+                }
             }
         }
 
         wxImage stretchedimg(iw, ih, stretcheddata);
+        if(stretchedalpha)
+            stretchedimg.SetAlpha(stretchedalpha); /* takes ownership */
 #endif
 
         m_CacheBitmap = new wxBitmap(stretchedimg);
-        if(m_iWhiteTransparency)
+        /* with alpha, white transparency is already folded into it above */
+        if(m_iWhiteTransparency && !stretchedimg.HasAlpha())
             m_CacheBitmap->SetMask(new wxMask(*m_CacheBitmap, wxColour(255, 255, 255)));
     }
 
@@ -805,6 +877,8 @@ void PhotoLayerImage::RenderImageGL(PlugIn_ViewPort *vp)
                             idata[p + 0] = 255-r,  idata[p + 1] = 255-g, idata[p + 2] = 255-b;
 
                         wxUint8 a = 255 + -(r+g+b)/3*m_iWhiteTransparency/255; /* white alpha */
+                        if(img.HasAlpha())
+                            a = a * img.GetAlpha()[(toy+y)*w + tox+x] / 255;
                         idata[p+3] = a;
                     }
                 }
